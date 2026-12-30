@@ -1,0 +1,130 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Pipeline Lab | From your first clock to a working CPU</title>
+<style>
+body{margin:auto;max-width:830px;padding:4vw;background:#fafbff;color:#17233f;font:17px/1.65 system-ui,sans-serif}h1,h2,h3{line-height:1.2;letter-spacing:-.03em}h1{font-size:clamp(32px,5vw,50px)}h2{margin-top:2em;border-top:1px solid #d6dbef;padding-top:24px}h3{margin-top:1.5em;color:#5346ae}a{color:#5140cb}pre,aside{padding:16px 20px;border-radius:12px;overflow:auto}pre{color:white;background:#17233f;font-size:15px}aside{background:#e4f7f2;border-left:5px solid #148773}code{color:#5237ac;font-size:.95em}table{border-collapse:collapse;width:100%;font-size:95%}td,th{padding:8px;border-bottom:1px solid #d6dbef;text-align:left}th{background:#eeebfd}li{margin-bottom:8px}small{letter-spacing:.12em;color:#5346ae;font-weight:700}nav a{margin-right:15px;display:inline-block} @media print{h2,h3{break-after:avoid}pre,aside,tr{break-inside:avoid}pre{color:black}body{font-size:11pt}}
+</style>
+<small>PIPELINE LAB &nbsp; / &nbsp; INTRODUCTION TO COMPUTER ARCHITECTURE</small>
+<h1>How five instructions finish in nine clocks</h1>
+<p>You’ll follow a calculation through a small processor, change how it handles dependencies, then run your own instructions in VHDL. A browser is enough for lessons 1–4. No physical circuit is required.</p>
+<nav><a href="#first">First run</a><a href="#hazard">Hazards</a><a href="#install">Installation</a><a href="#code">VHDL tour</a><a href="#demo">Class demo</a></nav>
+<h2 id="first">1 &nbsp; Start at clock zero</h2>
+<p>Extract the ZIP. Open <b>PipelineLab.html</b> in a desktop browser. It opens at cycle 5 so you can see a full pipeline. Choose <b>First calculation</b>, keep <b>Forwarding</b> checked and press <b>Reset</b>. The five boxes should be empty. Press <b>Step</b> once.</p>
+<p>The first box now reads <code>LDI R1, 5</code>. This instruction asks the processor to put the number 5 in a tiny storage location called register R1. It takes several clocks to do that. Look at R1 now. It still contains zero.</p>
+<h3>What is a clock?</h3>
+<p>A clock is a repeating signal. On its rising edge, the hardware saves results for the next cycle. The five boxes show work done <b>during</b> a cycle. The register and memory panels show the state <b>after</b> the ending edge. Changing the playback speed gives you more or less time to look at each cycle.</p>
+<p>The CPU uses unsigned 8-bit numbers. Each bit is a 0 or 1. The eight place values are 128, 64, 32, 16, 8, 4, 2 and 1. So 00000101 means 4 + 1 = 5. Select BIN to see these bits. The largest value is 255. Adding 1 to 255 leaves 0 because the ninth bit is discarded.</p>
+<h2>2 &nbsp; Read your first program</h2>
+<pre>LDI R1, 5          ; R1 gets 5
+LDI R2, 3          ; R2 gets 3
+ADD R3, R1, R2     ; R3 gets 5 + 3
+SUB R4, R3, R2     ; R4 gets 8 - 3
+STORE R4, [0]      ; memory location 0 gets 5</pre>
+<p>Assembly is a short way to describe operations. In ADD the first register is the destination and the next two are inputs. Square brackets mean a memory address. R0 is permanently zero, while memory [0] is writable. Registers R1–R7 and all 16 memory bytes start at zero.</p>
+<h3>Follow the ADD instruction across row three</h3>
+<table><tr><th>Cycle</th><th>Stage</th><th>What happens to ADD</th></tr>
+<tr><td>3</td><td>IF · Fetch</td><td>The program counter selects instruction 3 from instruction memory.</td></tr>
+<tr><td>4</td><td>ID · Decode</td><td>The control logic recognizes ADD and reads R1 and R2. Both stored values are still zero.</td></tr>
+<tr><td>5</td><td>EX · Execute</td><td>Forwarding supplies 5 from WB and 3 from MEM. The arithmetic logic unit (ALU) produces 8.</td></tr>
+<tr><td>6</td><td>MEM · Memory</td><td>ADD needs no data memory access. The result 8 passes through.</td></tr>
+<tr><td>7</td><td>WB · Write back</td><td>R3 becomes 8. The instruction retires, meaning it has finished.</td></tr></table>
+<p>Click column 5. Read the five cards from right to left, oldest to newest. LDI writes R1, the next LDI carries 3, ADD computes 8, SUB decodes, and STORE is fetched. All five stages are working on different instructions in the same clock.</p>
+<aside><b>Check your result.</b> At cycle 6, SUB uses 8 even though R3 still displays zero. At cycle 8, select Memory and find 5 at [0]. At cycle 9 STORE leaves WB without changing any register. A store writes in MEM.</aside>
+<h2>3 &nbsp; Measure what pipelining saves</h2>
+<p>Imagine one instruction completing all five stages before the next begins. Five instructions would take 5 × 5 = 25 clocks. In a pipeline, the first instruction still takes five clocks. After that, one can finish each clock. Five instructions take 5 + 4 = 9 clocks when there are no stalls.</p>
+<ul><li><b>Latency</b> is the time for one instruction to finish. <b>Throughput</b> is how many finish per unit of time.</li>
+<li><b>Total cycles</b> = instruction count + 4 + stalled cycles for this straight-line design.</li>
+<li><b>CPI</b> means cycles per instruction. The first program has 9 ÷ 5 = 1.8 CPI with forwarding.</li>
+<li><b>Speedup</b> = baseline time ÷ new time. At equal clock periods the serial comparison gives 25 ÷ 9 ≈ 2.78×. The serial bar is a formula. Both pipeline bars come from VHDL runs. Actual hardware clock periods may differ.</li></ul>
+<h2 id="hazard">4 &nbsp; Make the processor wait</h2>
+<p>Uncheck <b>Forwarding</b>. The simulator rewinds. Click cycle 4. ADD needs R1 and R2 before both have reached the register file. This is a read-after-write dependency. Using the old values would be a data hazard.</p>
+<p>In cycles 4 and 5 the controller holds Fetch and Decode. An asterisk marks a hold. Older instructions continue. The empty space sent into EX is a <b>bubble</b>. In cycle 6 the last needed value is in WB, which Decode can read immediately. ADD executes in cycle 7. SUB and STORE also wait two clocks each. That gives 6 stalls and 15 cycles. Check that [0] still contains 5.</p>
+<h3>Why does forwarding sometimes fail to remove a stall?</h3>
+<p>Choose <b>Load-use hazard</b> and enable forwarding. At cycle 5 the LOAD in EX has an address. Its data will only be read during MEM in cycle 6. The following ADD would need it at the start of cycle 6. The CPU waits one cycle, then forwards the value 7 from WB in cycle 7. ADD produces 14. At the end, [2] contains 7 and [3] contains 9 because 14 XOR 7 = 9.</p>
+<aside>Try <b>Independent instructions</b>. Predict the two cycle counts before changing the switch. Both take 11 cycles because the writers have progressed far enough by the time their values are read.</aside>
+<h2 id="install">5 &nbsp; Install the tools for your own programs</h2>
+<p>The offline HTML contains four recorded examples. For custom programs, extract the whole project into a writable folder. Install Python 3.10 or newer and a recent GHDL with VHDL-2008 support. The tested setup used Python 3.12, GHDL 5.0.1 and Chromium on Linux. No pip packages are needed.</p>
+<h3>Windows 10 or 11 on an x64 PC</h3>
+<ol><li>Install <a href="https://www.python.org/downloads/windows/">Python for Windows</a>. Keep the Python launcher enabled and select Add Python to PATH if available.</li>
+<li>Download the <a href="https://github.com/ghdl/ghdl/releases/download/v6.1.0/ghdl-mcode-6.1.0-ucrt64.zip">GHDL 6.1 Windows x64 ZIP</a>. In the project folder that contains lab.py, create a folder named ghdl. Extract all contents of the GHDL archive into it. Check that ghdl → bin → ghdl.exe exists. Keep the other files together.</li>
+<li>Double-click Start-Windows.cmd. Keep its window open. When the browser shows Local GHDL, choose Edit program.</li></ol>
+<p>For a manual check, open the folder containing lab.py in File Explorer, type cmd in the address bar and press Enter. Enter the following commands one at a time.</p>
+<pre>py --version
+ghdl\bin\ghdl.exe --version
+py lab.py</pre>
+<p>Use python instead of py if needed. For the manual compilation exercise in lesson 7, run <code>set "PATH=%CD%\ghdl\bin;%PATH%"</code> once in that Command Prompt window before running ghdl.</p>
+<h3>Debian or Ubuntu</h3>
+<pre>sudo apt update
+sudo apt install python3 ghdl</pre>
+<h3>macOS with Homebrew</h3>
+<pre>brew install python ghdl</pre>
+<p>On Linux or macOS, open a terminal in the extracted folder containing lab.py and run</p>
+<pre>python3 --version
+ghdl --version
+python3 lab.py</pre>
+<p>Leave the terminal open. If your browser does not open automatically, copy the printed local address into it. Look for <b>Local GHDL</b> and <b>Edit program</b>. If you see View program, you opened the offline file. Stop the local server with Ctrl+C. Save any custom assembly separately before refreshing or closing the page.</p>
+<h2>6 &nbsp; Run your first custom experiment</h2>
+<p>Choose Edit program, replace the contents with these lines and press Run VHDL. The new trace starts at clock zero. Press Run.</p>
+<pre>LDI R1, 12
+LDI R2, 4
+ADD R3, R1, R2
+STORE R3, [5]
+LOAD R4, [5]
+SUB R5, R4, R2</pre>
+<p>Predict the results on paper. R3 and R4 should contain 16, memory [5] should contain 16 and R5 should contain 12. Expect 11 cycles with forwarding, including one load-use stall. Change 12 to 250 and 4 to 10. The stored sum becomes 4 and the subtraction wraps to 250.</p>
+<h3>Instruction reference</h3>
+<table><tr><th>Code</th><th>Example</th><th>Meaning</th></tr>
+<tr><td>0</td><td>NOP</td><td>Occupies a slot and retires with no state change. A bubble has no instruction.</td></tr>
+<tr><td>1</td><td>LDI R1, 42</td><td>Load an immediate decimal constant from 0 to 255.</td></tr>
+<tr><td>2 / 3</td><td>ADD / SUB R3, R1, R2</td><td>Choose one operation. Add or subtract, keeping the low eight bits.</td></tr>
+<tr><td>4 / 5 / 6</td><td>AND / OR / XOR R3, R1, R2</td><td>For each bit pair, output 1 if both, either, or exactly one input is 1, respectively.</td></tr>
+<tr><td>7</td><td>LOAD R2, [3]</td><td>Read a byte from memory address 3.</td></tr>
+<tr><td>8</td><td>STORE R2, [3]</td><td>Write R2 to memory address 3.</td></tr></table>
+<p>Use 1–64 instructions, one per line. Addresses range from 0 to 15. Comments start with a semicolon. There are no labels, branches, caches, exceptions or variable memory delays. This is a custom teaching instruction set. It has separate instruction and data memories so a fetch and a data access can happen together.</p>
+<h2 id="code">7 &nbsp; Understand the VHDL from scratch</h2>
+<p>VHDL describes digital hardware. Start with <b>vhdl/machine.vhd</b>, then read <b>vhdl/cpu.vhd</b>, then <b>vhdl/tb.vhd</b>. Open them in any text editor. Search for the highlighted names below.</p>
+<h3>A · Define the data in machine.vhd</h3>
+<p>A <code>package</code> collects shared types and functions. The package body implements them. <code>unsigned(7 downto 0)</code> means eight bits numbered 7 through 0. The numeric_std library defines arithmetic for them. A <code>bank</code> is an array of bytes. A <code>record</code> groups fields such as the operation and register numbers.</p>
+<p>Python’s <code>assemble</code> translates each line into a 16-bit word. VHDL’s <code>decode</code> separates the fields. Hover over an instruction name in the timing table to inspect its word. For ADD R3, R1, R2 the fields are</p>
+<pre>0010   011   001   010   000
+ ADD    R3    R1    R2   unused
+15–12  11–9   8–6   5–3   2–0</pre>
+<p>LDI, LOAD and STORE use bits 7–0 for the constant or address and leave bit 8 clear. STORE reads the register in bits 11–9. Unused sources become R0. <code>writes</code> excludes R0, NOP and STORE. <code>depends</code> checks whether either source matches a pending destination.</p>
+<h3>B · Find the hardware in cpu.vhd</h3>
+<p>The <code>entity</code> lists connections called ports. Inputs include the clock, reset, forwarding enable, instruction memory and program length. Outputs include register contents and signals for inspection. The <code>architecture</code> describes their behavior.</p>
+<p>Statements outside the clock process describe logic that responds as inputs change. For example, <code>with ex.op select</code> chooses an ALU result. The route function selects a source for each operand. Route 0 uses the decoded operand, 1 selects the newer MEM value, and 2 selects WB. The newer result wins if both stages target the same register.</p>
+<p>Inside <code>if rising_edge(clk)</code>, signal assignments schedule updates. Consider these two lines from the clocked logic, simplified to stage numbers.</p>
+<pre>w &lt;= m;
+m &lt;= x;</pre>
+<p>If m holds 2 and x holds 3, the edge gives w the value 2 and m the value 3. The old values are read together. This is how several instructions move one stage on the same edge. The instruction numbers are for display. Actual data and control travel alongside them.</p>
+<table><tr><th>Boundary</th><th>Signals to find</th><th>What they save</th></tr>
+<tr><td>IF → ID</td><td>d, fetched</td><td>Instruction number and binary word</td></tr>
+<tr><td>ID → EX</td><td>x, ex, ra, rb</td><td>Decoded fields and register values</td></tr>
+<tr><td>EX → MEM</td><td>m, mem, latched</td><td>Controls and ALU result or store data</td></tr>
+<tr><td>MEM → WB</td><td>w, wb, write_data</td><td>Controls and final value</td></tr></table>
+<p>Reset sets the program counter to 1 and clears state. A stage number of zero marks an empty slot. After the final fetch the counter becomes zero and older instructions drain. On a stall, the PC and fetched word keep their values. EX receives a blank and later stages advance. <code>read_reg</code> lets Decode see the value being written in WB even with EX forwarding off.</p>
+<h3>C · Generate a clock in tb.vhd</h3>
+<p>A testbench supplies inputs to the design under test, named <code>dut</code>. The <code>tick</code> procedure drives the clock high for 5 ns and low for 5 ns. The testbench reads the program and mode from program.txt, resets the CPU and records each cycle in trace.txt. It stops when all stages are empty. File handling and simulated time belong to the testbench.</p>
+<p>Each row contains five stage numbers, a stall flag, two routing codes, two EX inputs, three stage result values, eight registers and sixteen memory bytes. Python passes these numbers to the browser. The slider replays saved rows, so going backward never requires reversing the hardware.</p>
+<h3>D · Compile by hand</h3>
+<p>For an optional one-instruction lab, create <b>program.txt</b> beside lab.py with these two lines. The first says one instruction with forwarding on. The second encodes LDI R1, 5 as 4096 + 512 + 5.</p>
+<pre>1 1
+4613</pre>
+<p>Run these commands in that same folder. Analysis checks the files in dependency order. Elaboration connects the components, then simulation runs the clock.</p>
+<pre>ghdl -a --std=08 vhdl/machine.vhd vhdl/cpu.vhd vhdl/tb.vhd
+ghdl --elab-run --std=08 tb --vcd=single.vcd</pre>
+<p>Open trace.txt. Expect five rows. In the last row, column 14 is R0 and column 15 is R1, which should be 5. If GHDL reports that it cannot find machine, check the order of the files. If program.txt is missing, check your working directory and file extension.</p>
+<h2>8 &nbsp; Verify the design</h2>
+<pre>python3 check.py
+python3 lab.py --wave</pre>
+<p>On Windows substitute <code>py</code> for <code>python3</code>. The first command checks 27 programs in both modes, including 20 repeatable random programs. It compares final state to a sequential reference, verifies retirement order and checks the cycle formula. These tests cover useful cases without proving every possible program correct.</p>
+<p>The second command creates <b>trace.vcd</b> for Load-use hazard with forwarding. Open it in the optional <a href="https://gtkwave.github.io/gtkwave/">GTKWave</a> viewer. Select tb, add clk, rst, f, d, x, m, w, stall, a, b and y, then zoom to fit. Use decimal display for stage IDs. Find the high stall signal. At the next rising edge, f and d hold their values and x becomes zero. One edge later x becomes 4. Look for a = 7, b = 7 and y = 14. VCD omits some arrays, which you can inspect in the GUI.</p>
+<p><b>Changing the project.</b> Edit the hardware in vhdl/, the assembler and examples in lab.py, and the interface in gui.html. Restart lab.py after edits. <code>python3 lab.py --build</code> regenerates PipelineLab.html without starting the server. Changes made directly to that generated HTML are overwritten.</p>
+<h2 id="demo">9 &nbsp; Present it in two minutes</h2>
+<ol><li>Show First calculation at cycle 5. Point to the five different instructions. Explain how overlap increases throughput.</li><li>Point to the two forwarded inputs. Step to cycle 7 and show R3 = 8. Step to cycle 9 and show [0] = 5.</li><li>Disable forwarding and show the holds. Compare 15 and 9 cycles for identical results.</li><li>Enable forwarding on Load-use hazard. Explain why one delay remains. Show the VHDL stall condition and, if available, its waveform.</li></ol>
+<h3>Questions to practice</h3>
+<p><b>Why does a five-stage CPU take nine cycles for five instructions?</b> Four cycles fill the pipeline before the first completion. Five completions then take five cycles.</p>
+<p><b>Why can the ADD use R2 when the register panel still shows zero?</b> A direct path supplies the result from MEM before WB updates the register file.</p>
+<p><b>What did you implement in VHDL?</b> The pipeline, control logic, register file, ALU, memory access, forwarding and stalls. Python assembles instructions and launches GHDL. The browser displays the trace.</p>
+<p><b>What would a branch change?</b> A taken branch can invalidate younger instructions already fetched. A future version would need a new program counter target and logic to clear incorrect instructions.</p>
+<aside>This is a simulation project. The CPU has not been mapped to an FPGA. The 10 ns testbench clock is a simulation choice and provides no measured hardware frequency.</aside>
+</html>
